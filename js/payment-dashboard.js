@@ -1,4 +1,4 @@
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { performAppLogout } from './shared/logout.js?v=20260625b';
 import {
     collection,
@@ -19,7 +19,10 @@ import {
     getSubmissionCommissionAmount,
     resolveSubmissionCommissionRate
 } from './shared/commission-config.js?v=20260507a';
-import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20260518a';
+import {
+    getCurrentUserProfile as getCurrentUserProfileShared,
+    getUserProfilesByEmails as getUserProfilesByEmailsShared
+} from './shared/user-directory.js?v=20261123a';
 import {
     getSubmissionOriginalUploadAt,
     getSubmissionFinalSubmissionEntryAt,
@@ -784,9 +787,8 @@ async function primeUploaderNames(records = []) {
     if (!missingEmails.length) return;
 
     try {
-        const usersSnap = await getDocs(collection(db, 'users'));
-        usersSnap.docs.forEach((docSnap) => {
-            const data = docSnap.data() || {};
+        const users = await getUserProfilesByEmailsShared(db, missingEmails);
+        users.forEach((data) => {
             const email = normalizeEmail(data.email);
             if (!email) return;
             uploaderNameCache.set(email, String(data.fullName || email.split('@')[0] || email).trim());

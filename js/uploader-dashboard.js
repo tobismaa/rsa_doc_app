@@ -1,9 +1,9 @@
 // js/uploader-dashboard.js - LIGHTWEIGHT VERSION (Only Track + Calculator)
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import {
     getCurrentUserProfile as getCurrentUserProfileShared,
     getUserFullName as getUserFullNameShared
-} from './shared/user-directory.js?v=20260518a';
+} from './shared/user-directory.js?v=20261123a';
 import { getSystemSettings } from './shared/system-settings.js?v=20260617a';
 import { formatAppDateTime } from './shared/app-time.js';
 import { performAppLogout } from './shared/logout.js?v=20260625b';

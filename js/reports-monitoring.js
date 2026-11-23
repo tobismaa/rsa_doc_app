@@ -1,5 +1,5 @@
 import { getDocumentPreviewUrl } from './shared/document-preview.js?v=20261019d';
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { performAppLogout } from './shared/logout.js?v=20260625b';
 import {
     collection,
@@ -16,7 +16,7 @@ import {
     writeBatch
 } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
 import { formatAppDateTime } from './shared/app-time.js';
-import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20260518a';
+import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20261123a';
 import {
     getTimestampMillis as getStageTimestampMillis,
     getSubmissionOriginalUploadAt,
@@ -81,6 +81,7 @@ let auditValuationPaymentView = 'qualified';
 let auditValuationHistoryFilter = 'all';
 let usersListenerStarted = false;
 let agentsListenerStarted = false;
+let agentsLoadPromise = null;
 let submissionsListenerMode = '';
 let submissionListenerUnsubs = [];
 const submissionSnapshotSources = new Map();
@@ -4841,7 +4842,7 @@ window.openAuditUserAgentSummary = openAuditUserAgentSummary;
 function loadUsers() {
     if (usersListenerStarted) return;
     usersListenerStarted = true;
-    onSnapshot(collection(db, 'users'), (snapshot) => {
+    getDocs(collection(db, 'users')).then((snapshot) => {
         allUsers = snapshot.docs
             .map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() || {}) }))
             .sort((a, b) => String(a.fullName || a.email || '').localeCompare(String(b.fullName || b.email || '')));
@@ -4849,34 +4850,28 @@ function loadUsers() {
             .map((user) => [normalizeEmail(user.email), String(user.fullName || user.email || '').trim()])
             .filter(([email]) => email));
         scheduleCurrentTabRender();
-    }, () => {
+    }).catch(() => {
         showNotification('Failed to load users', 'error');
     });
 }
 
 function loadAgents() {
-    if (agentsListenerStarted) return;
+    if (agentsListenerStarted) return agentsLoadPromise || Promise.resolve();
     agentsListenerStarted = true;
-    onSnapshot(collection(db, 'agents'), (snapshot) => {
+    agentsLoadPromise = getDocs(collection(db, 'agents')).then((snapshot) => {
         allAgents = snapshot.docs
             .map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() || {}) }))
             .sort((a, b) => String(a.fullName || a.agentName || '').localeCompare(String(b.fullName || b.agentName || '')));
         scheduleCurrentTabRender();
-    }, () => {
+    }).catch(() => {
         showNotification('Failed to load agents', 'error');
     });
+    return agentsLoadPromise;
 }
 
 async function ensureAgentsLoadedForReport() {
     if (allAgents.length) return;
-    try {
-        const snapshot = await getDocs(collection(db, 'agents'));
-        allAgents = snapshot.docs
-            .map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() || {}) }))
-            .sort((a, b) => String(a.fullName || a.agentName || '').localeCompare(String(b.fullName || b.agentName || '')));
-    } catch (_) {
-        // The report can still fall back to submission snapshots if agent directory loading fails.
-    }
+    await loadAgents();
 }
 
 function loadSubmissions({ full = false } = {}) {
@@ -4923,7 +4918,16 @@ function loadSubmissions({ full = false } = {}) {
     };
 
     if (full) {
-        attachListener('all', collection(db, 'submissions'));
+        getDocs(collection(db, 'submissions')).then((snapshot) => {
+            if (submissionsListenerMode !== mode) return;
+            submissionSnapshotSources.set(
+                'all',
+                snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...(docSnap.data() || {}) }))
+            );
+            refreshMergedSubmissions();
+        }).catch(() => {
+            showNotification('Failed to load applications', 'error');
+        });
         return;
     }
 

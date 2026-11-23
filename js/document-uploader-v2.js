@@ -13,14 +13,15 @@ import {
   isActiveUserWithRole as isActiveUserWithRoleShared,
   getUserFullName as getUserFullNameShared,
   getUserProfileByEmail as getUserProfileByEmailShared,
+  getUsersByRoles as getUsersByRolesShared,
   normalizeEmail as normalizeEmailShared
-} from './shared/user-directory.js?v=20260518a';
+} from './shared/user-directory.js?v=20261123a';
 import {
   assignRoundRobin as assignRoundRobinShared,
   getUploaderRoutingRule as getUploaderRoutingRuleShared,
   getViewerEmails as getViewerEmailsShared,
   routingRuleDocId as routingRuleDocIdShared
-} from './shared/uploader-routing.js?v=20260722a';
+} from './shared/uploader-routing.js?v=20261123a';
 import {
   buildSubmissionCommissionFields,
   formatCommissionRateLabel,
@@ -992,13 +993,9 @@ async function markDirectRsaManualReview(subRef, assignmentMode = 'manual_review
 }
 
 async function getRSAEmails() {
-  const snap = await getDocs(collection(db, 'users'));
-  return snap.docs
-    .map((d) => d.data() || {})
-    .filter((u) => String(u.role || '').trim().toLowerCase() === 'rsa')
-    .filter((u) => String(u.status || 'active').toLowerCase() !== 'deactivated'
-      && String(u.leaveStatus || '').toLowerCase() !== 'on_leave'
-      && u?.skipRsaRoundRobin !== true)
+  const users = await getUsersByRolesShared(db, ['rsa']);
+  return users
+    .filter((u) => u?.skipRsaRoundRobin !== true)
     .map((u) => normalizeEmail(u.email))
     .filter(Boolean)
     .sort();
@@ -1024,17 +1021,25 @@ function pickFallbackRSAUser(rsaUsers, seed = '') {
 
 async function assignDirectToRSA(subRef, uploaderEmail = '') {
   const routingRule = await getUploaderRoutingRule(uploaderEmail);
-  const mappedRsa = routingRule?.rsaEmail || '';
-  if (mappedRsa && await isActiveRSAUser(mappedRsa, { allowRoundRobinSkipped: true })) {
-    await updateDoc(subRef, {
-      assignedTo: '',
-      assignedToRSA: mappedRsa,
-      rsaAssignedAt: serverTimestamp(),
-      status: 'processing_to_pfa',
-      rsaReady: true,
-      assignmentMode: 'skip_reviewer_routing',
-      rsaAssignmentMode: 'uploader_routing',
-      reviewerSkipped: true
+  const mappedRsas = [...new Set([...(routingRule?.rsaEmails || []), routingRule?.rsaEmail].map(normalizeEmail).filter(Boolean))];
+  const activeMappedRsas = [];
+  for (const email of mappedRsas) {
+    if (await isActiveRSAUser(email, { allowRoundRobinSkipped: true })) activeMappedRsas.push(email);
+  }
+  if (activeMappedRsas.length) {
+    const normalizedUploader = normalizeEmail(uploaderEmail);
+    const routeCounterRef = doc(db, 'counters', `uploaderRoutingRSA_${encodeURIComponent(normalizedUploader)}`);
+    let mappedRsa = activeMappedRsas[0];
+    await runTransaction(db, async (tx) => {
+      const counterSnap = await tx.get(routeCounterRef);
+      const lastIndex = counterSnap.exists() && Number.isInteger(counterSnap.data()?.lastIndex) ? counterSnap.data().lastIndex : -1;
+      const nextIndex = (lastIndex + 1) % activeMappedRsas.length;
+      mappedRsa = activeMappedRsas[nextIndex];
+      tx.set(routeCounterRef, { lastIndex: nextIndex, uploaderEmail: normalizedUploader, updatedAt: serverTimestamp() }, { merge: true });
+      tx.update(subRef, {
+        assignedTo: '', assignedToRSA: mappedRsa, rsaAssignedAt: serverTimestamp(), status: 'processing_to_pfa',
+        rsaReady: true, assignmentMode: 'skip_reviewer_routing', rsaAssignmentMode: 'uploader_routing', reviewerSkipped: true
+      });
     });
     return mappedRsa;
   }

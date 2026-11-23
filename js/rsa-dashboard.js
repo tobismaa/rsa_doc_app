@@ -1,5 +1,5 @@
 import { getDocumentPreviewUrl, getDocumentDownloadUrl } from './shared/document-preview.js?v=20261019d';
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { getSystemSettings } from './shared/system-settings.js?v=20260617a';
 import { performAppLogout } from './shared/logout.js?v=20260625b';
 import {
@@ -25,7 +25,7 @@ import {
     getCurrentUserProfile as getCurrentUserProfileShared,
     getUserFullName as getUserFullNameShared,
     normalizeEmail as normalizeEmailShared
-} from './shared/user-directory.js?v=20260518a';
+} from './shared/user-directory.js?v=20261123a';
 import {
     getTimestampMillis as getStageTimestampMillis,
     getSubmissionRsaEntryAt,
@@ -41,7 +41,7 @@ import {
 import {
     getUploaderRoutingRule as getUploaderRoutingRuleShared,
     routingRuleDocId as routingRuleDocIdShared
-} from './shared/uploader-routing.js?v=20260427e';
+} from './shared/uploader-routing.js?v=20261123a';
 
 // ==================== DOCUMENT TYPES MAPPING ====================
 const DOCUMENT_TYPES = {

@@ -36,9 +36,11 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 let analytics = null;
 const targetedLogoutWatchedDocIds = new Set();
-const PRESENCE_HEARTBEAT_MS = 60 * 1000;
+const PRESENCE_HEARTBEAT_MS = 2 * 60 * 1000;
+const PRESENCE_ONLINE_WRITE_THROTTLE_MS = 60 * 1000;
 let presenceHeartbeatTimer = null;
 let presenceDocIds = [];
+let lastPresenceOnlineWriteAt = 0;
 
 const isLocalDevHost =
   window.location.hostname === "127.0.0.1" ||
@@ -58,24 +60,20 @@ if (!isLocalDevHost) {
 }
 
 async function findTargetedLogoutDocs(user) {
-  const docsById = new Map();
   const uid = String(user?.uid || '').trim();
   const email = String(user?.email || '').trim().toLowerCase();
 
   if (uid) {
     const directDoc = await getDoc(doc(db, 'users', uid)).catch(() => null);
-    if (directDoc?.exists?.()) docsById.set(directDoc.id, directDoc);
-
-    const uidSnap = await getDocs(query(collection(db, 'users'), where('uid', '==', uid))).catch(() => null);
-    uidSnap?.docs?.forEach((docSnap) => docsById.set(docSnap.id, docSnap));
+    if (directDoc?.exists?.()) return [directDoc];
   }
 
   if (email) {
     const emailSnap = await getDocs(query(collection(db, 'users'), where('email', '==', email))).catch(() => null);
-    emailSnap?.docs?.forEach((docSnap) => docsById.set(docSnap.id, docSnap));
+    if (emailSnap?.docs?.length) return emailSnap.docs;
   }
 
-  return Array.from(docsById.values());
+  return [];
 }
 
 function watchTargetedLogoutDoc(userDocId = '') {
@@ -112,6 +110,11 @@ function watchTargetedLogoutDoc(userDocId = '') {
 }
 
 async function writePresence(docIds = [], isOnline = true) {
+  if (isOnline) {
+    const now = Date.now();
+    if (now - lastPresenceOnlineWriteAt < PRESENCE_ONLINE_WRITE_THROTTLE_MS) return;
+    lastPresenceOnlineWriteAt = now;
+  }
   const uniqueDocIds = Array.from(new Set(docIds.map((id) => String(id || '').trim()).filter(Boolean)));
   if (uniqueDocIds.length === 0) return;
 

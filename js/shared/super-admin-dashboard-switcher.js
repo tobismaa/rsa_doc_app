@@ -1,5 +1,5 @@
-import { auth, db } from '../firebase-config.js?v=20260625c';
-import { getCurrentUserProfile } from './user-directory.js?v=20260518a';
+import { auth, db } from '../firebase-config.js';
+import { getCurrentUserProfile } from './user-directory.js?v=20261123a';
 
 const params = new URL(window.location.href).searchParams;
 const isSuperAdminView = String(params.get('view') || '').trim().toLowerCase() === 'super_admin';

@@ -1,4 +1,4 @@
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { EMAIL_API_BASE_URL } from './email-api-config.js';
 import { formatAppDateTime } from './shared/app-time.js';
 import { performAppLogout } from './shared/logout.js?v=20260625b';
@@ -8,6 +8,7 @@ import {
     doc,
     getDoc,
     getDocs,
+    getCountFromServer,
     onSnapshot,
     orderBy,
     limit,
@@ -39,7 +40,7 @@ import {
     getSubmissionOriginalUploadAt
 } from './shared/submission-stage.js?v=20261007d';
 import { clearSystemSettingsCache, getDefaultSystemSettings, getSystemSettings, normalizeAgentBankOptions } from './shared/system-settings.js?v=20260724a';
-import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20260518a';
+import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20261123a';
 
 let currentUser = null;
 let currentUserData = null;
@@ -48,6 +49,10 @@ let allSubmissions = [];
 let allAudits = [];
 let allRoutingRules = [];
 let allAgents = [];
+let globalSubmissionStats = null;
+let globalUsersCount = null;
+let globalSubmissionsUnsubscribe = null;
+let submissionsUnsubscribe = null;
 let currentTab = 'global';
 let currentAgentSubTab = 'application-agents';
 let currentRoutingSubTab = 'normal';
@@ -81,6 +86,7 @@ let currentScheduledReportSendTab = 'daily';
 let currentScheduledReportDownloadTab = 'daily';
 let currentApplicationControlSubTab = 'backdate';
 let usersListenerStarted = false;
+let usersUnsubscribe = null;
 let submissionsListenerStarted = false;
 let auditsListenerStarted = false;
 let routingRulesListenerStarted = false;
@@ -1184,8 +1190,12 @@ function updateNavigationCounts() {
         const status = String(u.status || 'active').toLowerCase();
         return ['super_admin', 'admin', 'reports_monitoring', 'reviewer', 'rsa', 'payment'].includes(role) && status !== 'active';
     }).length;
-    setCountBadge('globalNavCount', allSubmissions.length);
-    setCountBadge('adminsNavCount', allUsers.length);
+    setCountBadge('globalNavCount', currentTab === 'global' && globalSubmissionStats
+        ? globalSubmissionStats.total
+        : allSubmissions.length);
+    setCountBadge('adminsNavCount', currentTab === 'global' && globalUsersCount !== null
+        ? globalUsersCount
+        : allUsers.length);
     setCountBadge('routingRulesNavCount', allRoutingRules.length);
     setCountBadge('auditNavCount', allAudits.length);
     setCountBadge('securityNavCount', securityUsers);
@@ -2766,10 +2776,10 @@ window.switchAgentSubTab = (tabId) => {
 };
 
 function renderGlobalView() {
-    const usersCount = allUsers.length;
-    const submissionsCount = allSubmissions.length;
-    const paidCount = allSubmissions.filter((s) => String(s.status || '').toLowerCase() === 'paid').length;
-    const pendingCount = allSubmissions.filter((s) => String(s.status || '').toLowerCase() === 'pending').length;
+    const usersCount = globalUsersCount ?? allUsers.length;
+    const submissionsCount = globalSubmissionStats?.total ?? allSubmissions.length;
+    const paidCount = globalSubmissionStats?.paid ?? allSubmissions.filter((s) => String(s.status || '').toLowerCase() === 'paid').length;
+    const pendingCount = globalSubmissionStats?.pending ?? allSubmissions.filter((s) => String(s.status || '').toLowerCase() === 'pending').length;
 
     const elUsers = document.getElementById('globalUsersCount');
     const elSubs = document.getElementById('globalSubmissionsCount');
@@ -2784,7 +2794,8 @@ function renderGlobalView() {
     const pipelineBody = document.getElementById('pipelineTableBody');
     if (!pipelineBody) return;
     pipelineBody.innerHTML = statuses.map((status) => {
-        const count = allSubmissions.filter((s) => String(s.status || '').toLowerCase() === status).length;
+        const count = globalSubmissionStats?.byStatus?.[status]
+            ?? allSubmissions.filter((s) => String(s.status || '').toLowerCase() === status).length;
         const label = status.replaceAll('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase());
         return `<tr><td>${label}</td><td><strong>${count}</strong></td></tr>`;
     }).join('');
@@ -2906,17 +2917,49 @@ function findRoutingRuleForUploader(uploaderEmail) {
     return allRoutingRules.find((r) => normalizeEmail(r.uploaderEmail) === normalized) || null;
 }
 
+function getRoutingRsaEmails(rule = {}) {
+    const values = Array.isArray(rule.rsaEmails) ? rule.rsaEmails : [rule.rsaEmail];
+    return [...new Set(values.map(normalizeEmail).filter(Boolean))];
+}
+
+function renderRoutingRsaPicker(uploaderId, pickerType, rsaUsers, selectedEmails) {
+    const pickerId = `route-${pickerType}-rsa-${uploaderId}`;
+    const selected = new Set(selectedEmails);
+    const pickedNames = rsaUsers.filter((user) => selected.has(normalizeEmail(user.email)))
+        .map((user) => user.fullName || user.displayName || user.email);
+    const fullSummary = pickedNames.length ? pickedNames.join(', ') : 'Choose RSA officers';
+    const summary = escapeHtml(fullSummary);
+    const options = rsaUsers.map((user) => {
+        const email = normalizeEmail(user.email);
+        const label = `${user.fullName || user.displayName || email} (${email})`;
+        return `<label style="display:flex;align-items:center;gap:8px;padding:7px 9px;cursor:pointer;border-bottom:1px solid #f1f5f9;"><input type="checkbox" value="${escapeHtml(email)}" ${selected.has(email) ? 'checked' : ''} onchange="window.updateRoutingRsaPicker('${uploaderId}','${pickerType}')" onclick="event.stopPropagation()"><span>${escapeHtml(label)}</span></label>`;
+    }).join('');
+    return `<div style="width:220px;position:relative;"><details><summary id="${pickerId}-summary" title="${summary}" style="cursor:pointer;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">${summary}</summary><div id="${pickerId}-options" style="position:absolute;z-index:20;top:40px;left:0;width:280px;max-height:240px;overflow:auto;background:#fff;border:1px solid #cbd5e1;border-radius:8px;box-shadow:0 8px 24px #0f172a22;">${options || '<div style="padding:10px;color:#64748b;">No active RSAs found</div>'}</div></details></div>`;
+}
+
+window.updateRoutingRsaPicker = (uploaderId, pickerType) => {
+    const options = document.getElementById(`route-${pickerType}-rsa-${uploaderId}-options`);
+    const summary = document.getElementById(`route-${pickerType}-rsa-${uploaderId}-summary`);
+    if (!options || !summary) return;
+    const labels = Array.from(options.querySelectorAll('input[type="checkbox"]:checked'))
+        .map((checkbox) => checkbox.parentElement?.querySelector('span')?.textContent?.replace(/\s+\([^)]*\)$/, '').trim())
+        .filter(Boolean);
+    const fullSummary = labels.length ? labels.join(', ') : 'Choose RSA officers';
+    summary.textContent = fullSummary;
+    summary.title = fullSummary;
+};
+
 function getRoutingRuleMode(rule = {}) {
     return String(rule?.routeMode || 'normal').toLowerCase() === 'skip_reviewer' ? 'skip_reviewer' : 'normal';
 }
 
 function optionsForUsers(users, currentValue) {
-    const current = String(currentValue || '').toLowerCase();
+    const current = new Set((Array.isArray(currentValue) ? currentValue : [currentValue]).map((value) => String(value || '').toLowerCase()));
     const opts = ['<option value="">Unassigned</option>'];
     for (const user of users) {
         const email = String(user.email || '').toLowerCase();
         const label = `${user.fullName || email} (${email})`;
-        opts.push(`<option value="${escapeHtml(email)}" ${email === current ? 'selected' : ''}>${escapeHtml(label)}</option>`);
+        opts.push(`<option value="${escapeHtml(email)}" ${current.has(email) ? 'selected' : ''}>${escapeHtml(label)}</option>`);
     }
     return opts.join('');
 }
@@ -5690,7 +5733,7 @@ function renderRoutingRules() {
         const uploaderRole = String(uploader.role || 'uploader').toLowerCase();
         const rule = findRoutingRuleForUploader(uploaderEmail) || {};
         const selectedReviewer = normalizeEmail(rule.reviewerEmail);
-        const selectedRsa = normalizeEmail(rule.rsaEmail);
+        const selectedRsa = getRoutingRsaEmails(rule);
         const selectedPayment = normalizeEmail(rule.paymentEmail);
         const updatedAt = formatDate(rule.updatedAt || rule.createdAt);
         const searchableText = [
@@ -5717,9 +5760,7 @@ function renderRoutingRules() {
                     </select>
                 </td>
                 <td>
-                    <select id="route-rsa-${uploader.id}" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;width:100%;">
-                        ${optionsForUsers(rsaUsers, selectedRsa)}
-                    </select>
+                    ${renderRoutingRsaPicker(uploader.id, 'normal', rsaUsers, selectedRsa)}
                 </td>
                 <td>
                     <select id="route-payment-${uploader.id}" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;width:100%;">
@@ -5774,7 +5815,7 @@ function renderSkipReviewerRoutingRules() {
     body.innerHTML = filteredUsers.map((uploader) => {
         const uploaderEmail = normalizeEmail(uploader.email);
         const rule = findRoutingRuleForUploader(uploaderEmail) || {};
-        const selectedRsa = normalizeEmail(rule.rsaEmail);
+        const selectedRsa = getRoutingRsaEmails(rule);
         const selectedPayment = normalizeEmail(rule.paymentEmail);
         const updatedAt = formatDate(rule.updatedAt || rule.createdAt);
         const searchableText = [
@@ -5795,9 +5836,7 @@ function renderSkipReviewerRoutingRules() {
                 </td>
                 <td>${escapeHtml(uploaderEmail || '-')}</td>
                 <td>
-                    <select id="route-skip-rsa-${uploader.id}" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;width:100%;">
-                        ${optionsForUsers(rsaUsers, selectedRsa)}
-                    </select>
+                    ${renderRoutingRsaPicker(uploader.id, 'skip', rsaUsers, selectedRsa)}
                 </td>
                 <td>
                     <select id="route-skip-payment-${uploader.id}" style="padding:8px;border:1px solid #e2e8f0;border-radius:8px;width:100%;">
@@ -6204,7 +6243,9 @@ async function saveUploaderRoutingRuleForMode(uploaderUserId, mode = 'normal') {
     const saveBtn = document.getElementById(`${isSkipReviewer ? 'route-skip-save' : 'route-save'}-${uploaderUserId}`);
     const originalHtml = saveBtn?.innerHTML || '';
     const reviewerEmail = isSkipReviewer ? '' : normalizeEmail(document.getElementById(`route-reviewer-${uploaderUserId}`)?.value);
-    const rsaEmail = normalizeEmail(document.getElementById(`${isSkipReviewer ? 'route-skip-rsa' : 'route-rsa'}-${uploaderUserId}`)?.value);
+    const rsaPicker = document.getElementById(`route-${isSkipReviewer ? 'skip' : 'normal'}-rsa-${uploaderUserId}-options`);
+    const rsaEmails = [...new Set(Array.from(rsaPicker?.querySelectorAll('input[type="checkbox"]:checked') || []).map((option) => normalizeEmail(option.value)).filter(Boolean))];
+    const rsaEmail = rsaEmails[0] || '';
     const paymentEmail = normalizeEmail(document.getElementById(`${isSkipReviewer ? 'route-skip-payment' : 'route-payment'}-${uploaderUserId}`)?.value);
     if (isSkipReviewer && !rsaEmail) return showNotification('RSA is required for Skip Reviewer routing', 'error');
     const enabled = Boolean(reviewerEmail || rsaEmail || paymentEmail);
@@ -6221,6 +6262,7 @@ async function saveUploaderRoutingRuleForMode(uploaderUserId, mode = 'normal') {
             routeMode: isSkipReviewer ? 'skip_reviewer' : 'normal',
             reviewerEmail: reviewerEmail || '',
             rsaEmail: rsaEmail || '',
+            rsaEmails,
             paymentEmail: paymentEmail || '',
             enabled,
             updatedAt: serverTimestamp(),
@@ -8316,11 +8358,22 @@ function setupRealtimeData() {
 }
 
 function ensureRealtimeDataForTab(tabId) {
-    if (tabId === 'global' || tabId === 'admins' || tabId === 'settings' || tabId === 'security' || tabId === 'round-robin' || tabId === 'application-controls' || tabId === 'transfer' || tabId === 'backdate-report') {
+    const needsUsers = ['admins', 'settings', 'security', 'round-robin', 'application-controls', 'transfer', 'backdate-report', 'agents', 'routing-rules'].includes(tabId);
+    if (needsUsers) {
         startUsersListener();
+    } else {
+        stopUsersListener();
     }
-    if (tabId === 'global' || tabId === 'settings' || tabId === 'round-robin' || tabId === 'application-controls' || tabId === 'transfer' || tabId === 'backdate-report') {
+    const needsFullSubmissions = ['settings', 'round-robin', 'application-controls', 'transfer', 'backdate-report'].includes(tabId);
+    if (needsFullSubmissions) {
         startSubmissionsListener();
+        stopGlobalSubmissionsListener();
+    } else if (tabId === 'global') {
+        stopSubmissionsListener();
+        startGlobalSubmissionsListener();
+    } else {
+        stopSubmissionsListener();
+        stopGlobalSubmissionsListener();
     }
     if (tabId === 'audit') startAuditsListener();
     if (tabId === 'backdate-report') startAuditsListener();
@@ -8331,7 +8384,7 @@ function ensureRealtimeDataForTab(tabId) {
 function startUsersListener() {
     if (usersListenerStarted) return;
     usersListenerStarted = true;
-    onSnapshot(query(collection(db, 'users')), (snap) => {
+    usersUnsubscribe = onSnapshot(query(collection(db, 'users')), (snap) => {
         allUsers = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         refreshScheduledReportRecipientPicker();
         updateNavigationCounts();
@@ -8340,15 +8393,72 @@ function startUsersListener() {
     });
 }
 
+function stopUsersListener() {
+    if (usersUnsubscribe) {
+        try { usersUnsubscribe(); } catch (_) {}
+    }
+    usersUnsubscribe = null;
+    usersListenerStarted = false;
+}
+
 function startSubmissionsListener() {
     if (submissionsListenerStarted) return;
     submissionsListenerStarted = true;
-    onSnapshot(query(collection(db, 'submissions'), orderBy('uploadedAt', 'desc')), (snap) => {
+    globalSubmissionStats = null;
+    submissionsUnsubscribe = onSnapshot(query(collection(db, 'submissions'), orderBy('uploadedAt', 'desc')), (snap) => {
         allSubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         updateNavigationCounts();
         renderCurrentTab();
         if (currentTab !== 'global') renderGlobalView();
+    }, () => showNotification('Failed to load submissions', 'error'));
+}
+
+function stopSubmissionsListener() {
+    if (submissionsUnsubscribe) {
+        try { submissionsUnsubscribe(); } catch (_) {}
+    }
+    submissionsUnsubscribe = null;
+    submissionsListenerStarted = false;
+}
+
+function startGlobalSubmissionsListener() {
+    if (globalSubmissionsUnsubscribe) return;
+    const recentQuery = query(collection(db, 'submissions'), orderBy('uploadedAt', 'desc'), limit(200));
+    globalSubmissionsUnsubscribe = onSnapshot(recentQuery, (snap) => {
+        allSubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        updateNavigationCounts();
+        renderCurrentTab();
+    }, () => showNotification('Failed to load recent submissions', 'error'));
+
+    const statuses = ['pending', 'processing_to_pfa', 'approved', 'rejected', 'sent_to_pfa', 'paid', 'cleared'];
+    Promise.all([
+        getCountFromServer(collection(db, 'submissions')),
+        getCountFromServer(collection(db, 'users')),
+        ...statuses.map((status) => getCountFromServer(query(
+            collection(db, 'submissions'),
+            where('status', '==', status)
+        )))
+    ]).then(([total, usersTotal, ...counts]) => {
+        globalUsersCount = usersTotal.data().count;
+        globalSubmissionStats = {
+            total: total.data().count,
+            byStatus: Object.fromEntries(statuses.map((status, index) => [status, counts[index].data().count]))
+        };
+        globalSubmissionStats.paid = globalSubmissionStats.byStatus.paid || 0;
+        globalSubmissionStats.pending = globalSubmissionStats.byStatus.pending || 0;
+        updateNavigationCounts();
+        if (currentTab === 'global') renderGlobalView();
+    }).catch(() => {
+        // The recent snapshot remains usable if aggregation counts are unavailable.
     });
+}
+
+function stopGlobalSubmissionsListener() {
+    if (globalSubmissionsUnsubscribe) {
+        try { globalSubmissionsUnsubscribe(); } catch (_) {}
+    }
+    globalSubmissionsUnsubscribe = null;
+    globalSubmissionStats = null;
 }
 
 function startAuditsListener() {
@@ -8375,9 +8485,11 @@ function startRoutingRulesListener() {
 function startAgentsListener() {
     if (agentsListenerStarted) return;
     agentsListenerStarted = true;
-    onSnapshot(query(collection(db, 'agents')), (snap) => {
+    getDocs(query(collection(db, 'agents'))).then((snap) => {
         allAgents = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         if (currentTab === 'agents') renderCurrentTab();
+    }).catch(() => {
+        showNotification('Failed to load agents', 'error');
     });
 }
 

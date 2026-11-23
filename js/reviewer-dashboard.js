@@ -1,6 +1,6 @@
 import { getDocumentPreviewUrl } from './shared/document-preview.js?v=20261019b';
 // js/reviewer-dashboard.js - FIXED VERSION WITH DIRECT SAVE ONLY
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { queueUploaderApprovedEmail, queueUploaderRejectedEmail, queueRsaApprovalEmail } from './email-alerts.js';
 import { notifyStatusChangePush } from './status-push.js';
 import { getSystemSettings } from './shared/system-settings.js?v=20260722a';
@@ -9,10 +9,11 @@ import { performAppLogout } from './shared/logout.js?v=20260625b';
 import {
     getCurrentUserProfile as getCurrentUserProfileShared,
     getUserProfileByEmail as getUserProfileByEmailShared,
+    getUsersByRoles as getUsersByRolesShared,
     getUserFullName as getUserFullNameShared,
     normalizeEmail as normalizeEmailShared
-} from './shared/user-directory.js?v=20260518a';
-import { getUploaderRoutingRule as getUploaderRoutingRuleShared, routingRuleDocId as routingRuleDocIdShared } from './shared/uploader-routing.js?v=20260427e';
+} from './shared/user-directory.js?v=20261123a';
+import { getUploaderRoutingRule as getUploaderRoutingRuleShared, routingRuleDocId as routingRuleDocIdShared } from './shared/uploader-routing.js?v=20261123a';
 import {
     getTimestampMillis as getStageTimestampMillis,
     getSubmissionReviewEntryAt,
@@ -1805,11 +1806,9 @@ async function isActiveRSAUser(email, { allowRoundRobinSkipped = false } = {}) {
 }
 
 async function getRSAEmails() {
-    const snap = await getDocs(collection(db, 'users'));
-    return snap.docs
-        .map(d => d.data() || {})
-        .filter((u) => String(u.role || '').trim().toLowerCase() === 'rsa')
-        .filter((u) => String(u.status || 'active').toLowerCase() !== 'deactivated' && String(u.leaveStatus || '').toLowerCase() !== 'on_leave' && u?.skipRsaRoundRobin !== true)
+    const users = await getUsersByRolesShared(db, ['rsa']);
+    return users
+        .filter((u) => u?.skipRsaRoundRobin !== true)
         .map(u => normalizeEmail(u.email))
         .filter(Boolean)
         .sort(); // alphabetical so order is deterministic

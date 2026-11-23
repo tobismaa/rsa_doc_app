@@ -1,6 +1,6 @@
 import { getDocumentPreviewUrl, getDocumentDownloadUrl } from './shared/document-preview.js?v=20261019d';
 // js/admin.js - COMPLETE UPDATED VERSION WITH FIXED DOWNLOAD ALL
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { ADMIN_API_BASE_URL } from './admin-api-config.js?v=20260618a';
 import { notifyUserPushEvent } from './push-alerts.js';
 import { formatAppDateTime, getTrustedDateKey } from './shared/app-time.js';
@@ -30,7 +30,8 @@ import {
     resolveSubmissionCommissionRate
 } from './shared/commission-config.js?v=20260507a';
 import { getSystemSettings } from './shared/system-settings.js?v=20260722a';
-import { assignDirectToRSA as assignDirectToRSAShared } from './shared/uploader-routing.js?v=20260722a';
+import { assignDirectToRSA as assignDirectToRSAShared } from './shared/uploader-routing.js?v=20261123a';
+import { getUsersByRoles as getUsersByRolesShared } from './shared/user-directory.js?v=20261123a';
 import {
     getTimestampMillis as getStageTimestampMillis,
     getSubmissionCurrentStageEntryAt,
@@ -573,12 +574,11 @@ async function ensureCurrentAdminWritableProfile() {
 }
 
 async function getReviewerUsersForRoundRobin() {
-    const usersSnap = await getDocs(collection(db, 'users'));
-    return usersSnap.docs
-        .map((d) => {
-            const data = d.data() || {};
+    const users = await getUsersByRolesShared(db, ['reviewer']);
+    return users
+        .map((data) => {
             return {
-                id: d.id,
+                id: data.__docId,
                 email: data.email,
                 fullName: data.fullName || data.email || 'Unknown',
                 role: normalizeUserRole(data.role),
@@ -591,12 +591,11 @@ async function getReviewerUsersForRoundRobin() {
 }
 
 async function getPaymentUsersForRoundRobin() {
-    const usersSnap = await getDocs(collection(db, 'users'));
-    return usersSnap.docs
-        .map((d) => {
-            const data = d.data() || {};
+    const users = await getUsersByRolesShared(db, ['payment']);
+    return users
+        .map((data) => {
             return {
-                id: d.id,
+                id: data.__docId,
                 email: data.email,
                 fullName: data.fullName || data.email || 'Unknown',
                 role: normalizeUserRole(data.role),
@@ -1152,19 +1151,6 @@ async function checkAdminAuth() {
                 if (!emailSnapshot.empty) {
                     userProfileDoc = emailSnapshot.docs[0];
                     userData = userProfileDoc.data();
-                } else {
-                    const allUsersSnapshot = await getDocs(collection(db, 'users'));
-                    const matchedDoc = allUsersSnapshot.docs.find((docSnap) => {
-                        const data = docSnap.data();
-                        return (
-                            data?.uid === user.uid ||
-                            (typeof data?.email === 'string' && data.email.toLowerCase() === normalizedEmail)
-                        );
-                    });
-                    if (matchedDoc) {
-                        userProfileDoc = matchedDoc;
-                        userData = matchedDoc.data();
-                    }
                 }
             }
 
@@ -1221,10 +1207,8 @@ async function checkAdminAuth() {
 async function loadAdminNames() {
     if (adminNamesLoaded) return;
     adminNamesLoaded = true;
-    const usersQuery = query(collection(db, 'users'), where('role', '==', 'admin'));
-    const snapshot = await getDocs(usersQuery);
-    snapshot.forEach(doc => {
-        const data = doc.data();
+    const users = await getUsersByRolesShared(db, ['admin', 'super_admin']);
+    users.forEach((data) => {
         const email = String(data.email || '').toLowerCase();
         if (!email) return;
         adminNames[email] = data.fullName || email.split('@')[0];
@@ -1241,17 +1225,13 @@ async function loadAdminNames() {
 
 // ==================== LOAD UPLOADER NAMES ====================
 async function loadUploaderNames() {
-    if (uploaderNamesLoaded) return;
     uploaderNamesLoaded = true;
-    const usersQuery = query(collection(db, 'users'));
-    const snapshot = await getDocs(usersQuery);
-    snapshot.forEach(doc => {
-        const data = doc.data();
-        const email = String(data.email || '').toLowerCase();
+    (Array.isArray(allUsers) ? allUsers : []).forEach((data) => {
+        const email = String(data.email || '').trim().toLowerCase();
         if (!email) return;
         uploaderNames[email] = data.fullName || email.split('@')[0];
         userEmailNameCache.set(email, uploaderNames[email]);
-        userIdNameCache.set(doc.id, uploaderNames[email]);
+        userIdNameCache.set(data.id, uploaderNames[email]);
     });
     if (Array.isArray(allAudits) && allAudits.length > 0) {
         allAudits = allAudits.map((entry) => ({
@@ -1785,6 +1765,7 @@ function loadUsers() {
         });
         renderUsersTable(users);
         allUsers = users;
+        loadUploaderNames();
         populateApplicationReportLocationOptions();
         updateAdminNavigationCounts();
         renderAdminSubTabs(currentParentTab);
@@ -1925,7 +1906,7 @@ function renderApprovedAgentsTable(items) {
 }
 
 async function loadPendingUsersFallback() {
-    const q = query(collection(db, 'users'));
+    const q = query(collection(db, 'users'), where('status', '==', 'pending'));
     const snapshot = await getDocs(q);
     const pendingUsers = [];
 

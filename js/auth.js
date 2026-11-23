@@ -1,9 +1,9 @@
 // js/auth.js - COMPLETE WORKING VERSION WITH DEPARTMENT FIELD
-import { auth, db } from './firebase-config.js?v=20260625c';
+import { auth, db } from './firebase-config.js';
 import { notifyAdminPushEvent } from './push-alerts.js';
 import { EMAIL_API_BASE_URL } from './email-api-config.js?v=20260630a';
 import { performAppLogout } from './shared/logout.js?v=20260625b';
-import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20260518a';
+import { getCurrentUserProfile as getCurrentUserProfileShared } from './shared/user-directory.js?v=20261123a';
 import { getMaintenanceSettings, isMaintenanceExemptRole } from './shared/maintenance-mode.js?v=20260507a';
 import {
     createUserWithEmailAndPassword,
@@ -19,6 +19,7 @@ import {
     query,
     where,
     getDocs,
+    limit,
     updateDoc,
     serverTimestamp
 } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
@@ -653,8 +654,8 @@ if (signupFormElement) {
 
             try {
                 // Check if this is the first user
-                const allUsersSnapshot = await getDocs(collection(db, 'users'));
-                const isFirstUser = allUsersSnapshot.empty;
+                const existingUsersSnapshot = await getDocs(query(collection(db, 'users'), limit(1)));
+                const isFirstUser = existingUsersSnapshot.empty;
 
                 // Save user data to Firestore with department
                 const userData = {

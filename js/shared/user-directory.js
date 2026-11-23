@@ -79,7 +79,7 @@ async function findBestUserDoc(db, { email = '', preferredUid = '' } = {}) {
         return chooseBestUserDoc(uidSnapshot.docs, normalizedPreferredUid);
       }
     } catch (_) {
-      // Continue to email and scan fallbacks.
+      // Continue to the indexed email fallback.
     }
   }
 
@@ -91,31 +91,10 @@ async function findBestUserDoc(db, { email = '', preferredUid = '' } = {}) {
         return chooseBestUserDoc(snapshot.docs, normalizedPreferredUid);
       }
     } catch (_) {
-      // Continue to collection scan fallback.
+      // A missing email match is treated as no profile; avoid scanning every user.
     }
   }
-
-  if (!normalizedPreferredUid && !normalizedEmail) return null;
-
-  try {
-    const snapshot = await getDocs(collection(db, 'users'));
-    const matchedDocs = snapshot.docs.filter((snap) => {
-      const data = snap.data() || {};
-      const docId = String(snap.id || '').trim();
-      const dataUid = String(data.uid || '').trim();
-      const dataEmail = normalizeEmail(data.email);
-      if (normalizedPreferredUid && (docId === normalizedPreferredUid || dataUid === normalizedPreferredUid)) {
-        return true;
-      }
-      if (normalizedEmail && dataEmail === normalizedEmail) {
-        return true;
-      }
-      return false;
-    });
-    return chooseBestUserDoc(matchedDocs, normalizedPreferredUid);
-  } catch (_) {
-    return null;
-  }
+  return null;
 }
 
 export async function getUserProfileByEmail(db, email, options = {}) {
@@ -134,6 +113,43 @@ export async function getUserProfileByEmail(db, email, options = {}) {
   } catch (_) {
     return null;
   }
+}
+
+export async function getUsersByRoles(db, roles = []) {
+  const normalizedRoles = Array.from(new Set(
+    (Array.isArray(roles) ? roles : [])
+      .map((role) => String(role || '').trim().toLowerCase())
+      .filter(Boolean)
+  ));
+  if (!normalizedRoles.length) return [];
+
+  const snapshot = await getDocs(query(
+    collection(db, 'users'),
+    where('role', 'in', normalizedRoles)
+  ));
+  return snapshot.docs
+    .map((entry) => ({ __docId: entry.id, ...(entry.data() || {}) }))
+    .filter((profile) => String(profile.status || 'active').toLowerCase() !== 'deactivated'
+      && String(profile.leaveStatus || '').toLowerCase() !== 'on_leave');
+}
+
+export async function getUserProfilesByEmails(db, emails = []) {
+  const normalizedEmails = Array.from(new Set(
+    (Array.isArray(emails) ? emails : []).map(normalizeEmail).filter(Boolean)
+  ));
+  const profiles = [];
+  for (let start = 0; start < normalizedEmails.length; start += 30) {
+    try {
+      const snapshot = await getDocs(query(
+        collection(db, 'users'),
+        where('email', 'in', normalizedEmails.slice(start, start + 30))
+      ));
+      snapshot.docs.forEach((entry) => profiles.push({ __docId: entry.id, ...(entry.data() || {}) }));
+    } catch (_) {
+      // Callers can use an email-derived fallback for any names not found.
+    }
+  }
+  return profiles;
 }
 
 export async function getCurrentUserProfile(db, user) {

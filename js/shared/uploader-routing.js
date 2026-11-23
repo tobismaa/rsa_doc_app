@@ -9,7 +9,7 @@ import {
   setDoc,
   updateDoc
 } from "https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js";
-import { getUserProfileByEmail, isActiveUserWithRole, normalizeEmail } from "./user-directory.js?v=20260427c";
+import { getUserProfileByEmail, getUsersByRoles as getUsersByRolesShared, isActiveUserWithRole, normalizeEmail } from "./user-directory.js?v=20261123a";
 import { getSystemSettings } from "./system-settings.js?v=20260722a";
 import { getTrustedDateKey } from "./app-time.js";
 
@@ -30,6 +30,7 @@ export async function getUploaderRoutingRule(db, uploaderEmail) {
       routeMode: String(data.routeMode || 'normal').toLowerCase() === 'skip_reviewer' ? 'skip_reviewer' : 'normal',
       reviewerEmail: normalizeEmail(data.reviewerEmail),
       rsaEmail: normalizeEmail(data.rsaEmail),
+      rsaEmails: [...new Set((Array.isArray(data.rsaEmails) ? data.rsaEmails : [data.rsaEmail]).map(normalizeEmail).filter(Boolean))],
       paymentEmail: normalizeEmail(data.paymentEmail)
     };
   } catch (_) {
@@ -38,16 +39,7 @@ export async function getUploaderRoutingRule(db, uploaderEmail) {
 }
 
 export async function getUsersByRoles(db, roles = []) {
-  const snapshot = await getDocs(collection(db, 'users'));
-  const allowed = new Set(roles.map((role) => String(role || '').toLowerCase()));
-  return snapshot.docs
-    .map((entry) => entry.data() || {})
-    .filter((data) => {
-      const role = String(data.role || '').toLowerCase();
-      const status = String(data.status || 'active').toLowerCase();
-      const leaveStatus = String(data.leaveStatus || '').toLowerCase();
-      return allowed.has(role) && status !== 'deactivated' && leaveStatus !== 'on_leave';
-    });
+  return getUsersByRolesShared(db, roles);
 }
 
 export async function getViewerEmails(db) {
@@ -154,15 +146,22 @@ export async function assignDirectToRSA({
   }
 
   const routingRule = await getUploaderRoutingRule(db, normalizedUploader);
-  const mappedRsa = routingRule?.rsaEmail || '';
-  if (mappedRsa && await isActiveRSAUser(db, mappedRsa, { allowRoundRobinSkipped: true })) {
-    await updateDoc(subRef, buildDirectRsaPayload({
-      assigned: mappedRsa,
-      rsaAssignmentMode: 'uploader_routing',
-      assignmentMode,
-      reviewerSkipped,
-      currentUser
-    }));
+  const mappedRsas = [...new Set([...(routingRule?.rsaEmails || []), routingRule?.rsaEmail].map(normalizeEmail).filter(Boolean))];
+  const activeMappedRsas = [];
+  for (const email of mappedRsas) {
+    if (await isActiveRSAUser(db, email, { allowRoundRobinSkipped: true })) activeMappedRsas.push(email);
+  }
+  if (activeMappedRsas.length) {
+    const routeCounter = doc(db, 'counters', `uploaderRoutingRSA_${encodeURIComponent(normalizedUploader)}`);
+    let mappedRsa = activeMappedRsas[0];
+    await runTransaction(db, async (tx) => {
+      const counterSnap = await tx.get(routeCounter);
+      const lastIndex = counterSnap.exists() && Number.isInteger(counterSnap.data()?.lastIndex) ? counterSnap.data().lastIndex : -1;
+      const nextIndex = (lastIndex + 1) % activeMappedRsas.length;
+      mappedRsa = activeMappedRsas[nextIndex];
+      tx.set(routeCounter, { lastIndex: nextIndex, uploaderEmail: normalizedUploader, updatedAt: serverTimestamp() }, { merge: true });
+      tx.update(subRef, buildDirectRsaPayload({ assigned: mappedRsa, rsaAssignmentMode: 'uploader_routing', assignmentMode, reviewerSkipped, currentUser }));
+    });
     await writeRsaAssignmentHistory({ db, currentUser, subRef, assigned: mappedRsa, assignmentMethod: 'uploader_routing' });
     return mappedRsa;
   }
