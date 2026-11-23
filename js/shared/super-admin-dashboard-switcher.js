@@ -32,18 +32,13 @@ function renderSwitcher() {
   wrap.id = 'superAdminDashboardSwitcher';
   wrap.setAttribute('aria-label', 'Super Admin dashboard switcher');
   wrap.style.cssText = [
-    'position:fixed',
-    'right:16px',
-    'bottom:16px',
-    'z-index:9999',
     'display:flex',
-    'align-items:center',
-    'gap:8px',
-    'padding:10px 12px',
-    'border:1px solid #cbd5e1',
-    'border-radius:12px',
-    'background:#ffffff',
-    'box-shadow:0 12px 30px rgba(15,23,42,0.18)',
+    'flex-direction:column',
+    'align-items:stretch',
+    'gap:6px',
+    'margin-top:12px',
+    'padding:12px 0 4px',
+    'border-top:1px solid rgba(255,255,255,0.2)',
     'font:13px/1.4 Arial,sans-serif'
   ].join(';');
 
@@ -51,7 +46,8 @@ function renderSwitcher() {
   backButton.type = 'button';
   backButton.textContent = 'Back to Super Admin';
   backButton.style.cssText = [
-    'padding:9px 12px',
+    'width:100%',
+    'padding:9px 8px',
     'border:0',
     'border-radius:8px',
     'background:#0f3b67',
@@ -64,7 +60,7 @@ function renderSwitcher() {
   });
 
   const select = document.createElement('select');
-  select.style.cssText = 'padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;';
+  select.style.cssText = 'width:100%;padding:8px 6px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;';
   dashboards.forEach((item) => {
     const option = document.createElement('option');
     option.value = item.url;
@@ -81,7 +77,8 @@ function renderSwitcher() {
   wrap.appendChild(select);
 
   const mount = () => {
-    document.body.appendChild(wrap);
+    const sidebarMount = document.querySelector('.sidebar .nav-menu') || document.querySelector('.sidebar');
+    (sidebarMount || document.body).appendChild(wrap);
   };
 
   if (document.readyState === 'loading') {

@@ -453,12 +453,17 @@
                             <option value="draft">Draft</option>
                             <option value="pending">Pending</option>
                             <option value="approved">Approved</option>
+                            <option value="with_rsa">With RSA</option>
+                            <option value="sent_to_pfa">Sent to PFA</option>
+                            <option value="paid">Paid</option>
+                            <option value="cleared">Cleared</option>
                             <option value="rejected">Rejected</option>
                         </select>
                         <button class="action-btn" id="trackFilterBtn" style="padding: 6px 12px;">Filter</button>
                     </div>
 
                     <div id="trackUserApplicationsSummary" class="backdate-report-summary" style="margin:12px 0;">All uploader applications</div>
+                    <div id="trackUserApplicationStats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0 18px;"></div>
 
                     <div class="table-container">
                         <table class="documents-table" data-no-enhance="true">
@@ -1513,7 +1518,7 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script type="module" src="js/admin.js?v=20261030a"></script>
-    <script type="module" src="js/shared/super-admin-dashboard-switcher.js?v=20260722c"></script>
+    <script type="module" src="js/shared/super-admin-dashboard-switcher.js?v=20261123b"></script>
     <script src="js/table-enhancer.js?v=20260512b"></script>
     <script type="module" src="js/profile-completion-guard.js?v=20260715a"></script>
     <link rel="stylesheet" href="css/app-chat.css?v=20260518a">

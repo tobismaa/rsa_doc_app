@@ -5233,6 +5233,10 @@ function matchesTrackStatusFilter(submission = {}, filterValue = 'all') {
     if (filter === 'all') return true;
     if (filter === 'pending') return ['pending', 'submitted', 'resubmitted'].includes(status);
     if (filter === 'approved') return ['approved', 'processing_to_pfa', 'sent_to_pfa', 'rsa_submitted', 'paid', 'cleared'].includes(status) || submission.finalSubmitted === true || submission.rsaSubmitted === true;
+    if (filter === 'with_rsa') return ['approved', 'processing_to_pfa'].includes(status) && submission.finalSubmitted !== true && submission.rsaSubmitted !== true;
+    if (filter === 'sent_to_pfa') return ['sent_to_pfa', 'rsa_submitted', 'paid', 'cleared'].includes(status) || submission.finalSubmitted === true || submission.rsaSubmitted === true;
+    if (filter === 'paid') return status === 'paid' || Boolean(submission.paidAt);
+    if (filter === 'cleared') return status === 'cleared' || Boolean(submission.clearedAt);
     if (filter === 'rejected') return ['rejected', 'rejected_by_reviewer', 'rejected_by_rsa'].includes(status);
     return status === filter;
 }
@@ -8158,7 +8162,44 @@ function renderTrackApplications() {
         )).join('');
     }
 
-    let list = Array.isArray(allSubmissions) ? [...allSubmissions] : [];
+    const submissions = Array.isArray(allSubmissions) ? allSubmissions : [];
+    const exactUploaderEmail = search ? uploaderEmails.find((email) => (
+        email === search || getDisplayNameByEmail(email).toLowerCase() === search
+    )) : '';
+    const userApplications = search
+        ? submissions.filter((submission) => {
+            const email = String(submission.uploadedBy || '').trim().toLowerCase();
+            const name = getDisplayNameByEmail(email).toLowerCase();
+            return exactUploaderEmail ? email === exactUploaderEmail : email.includes(search) || name.includes(search);
+        })
+        : submissions;
+
+    const normalizedStatus = (submission) => String(submission.status || '').trim().toLowerCase();
+    const stats = {
+        uploaded: userApplications.length,
+        review: userApplications.filter((submission) => ['pending', 'submitted', 'resubmitted'].includes(normalizedStatus(submission))).length,
+        rsa: userApplications.filter((submission) => ['approved', 'processing_to_pfa'].includes(normalizedStatus(submission)) && submission.finalSubmitted !== true && submission.rsaSubmitted !== true).length,
+        sentToPfa: userApplications.filter((submission) => ['sent_to_pfa', 'rsa_submitted', 'paid', 'cleared'].includes(normalizedStatus(submission)) || submission.finalSubmitted === true || submission.rsaSubmitted === true).length,
+        paid: userApplications.filter((submission) => normalizedStatus(submission) === 'paid' || Boolean(submission.paidAt)).length,
+        cleared: userApplications.filter((submission) => normalizedStatus(submission) === 'cleared' || Boolean(submission.clearedAt)).length,
+        rejected: userApplications.filter((submission) => ['rejected', 'rejected_by_reviewer', 'rejected_by_rsa'].includes(normalizedStatus(submission))).length,
+        drafts: userApplications.filter((submission) => normalizedStatus(submission) === 'draft').length
+    };
+    const statsContainer = document.getElementById('trackUserApplicationStats');
+    if (statsContainer) {
+        const cards = [
+            ['Applications Uploaded', stats.uploaded], ['Awaiting Review', stats.review], ['With RSA', stats.rsa],
+            ['Sent to PFA', stats.sentToPfa], ['Paid', stats.paid], ['Cleared', stats.cleared],
+            ['Rejected', stats.rejected], ['Drafts', stats.drafts]
+        ];
+        statsContainer.innerHTML = cards.map(([label, value]) => `
+            <div style="padding:13px 15px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 1px 3px #0f172a0d;">
+                <div style="font-size:12px;color:#64748b;">${escapeHtml(label)}</div>
+                <strong style="display:block;font-size:22px;color:#0f172a;margin-top:4px;">${value}</strong>
+            </div>`).join('');
+    }
+
+    let list = [...userApplications];
 
     if (statusFilter && statusFilter !== 'all') {
         list = list.filter((s) => matchesTrackStatusFilter(s, statusFilter));
@@ -8174,17 +8215,6 @@ function renderTrackApplications() {
         });
     }
 
-    if (search) {
-        const exactUploaderEmail = uploaderEmails.find((email) => (
-            email === search || getDisplayNameByEmail(email).toLowerCase() === search
-        ));
-        list = list.filter((s) => {
-            const uploaderEmail = String(s.uploadedBy || '').toLowerCase();
-            const uploaderName = getDisplayNameByEmail(uploaderEmail).toLowerCase();
-            if (exactUploaderEmail) return uploaderEmail === exactUploaderEmail;
-            return uploaderEmail.includes(search) || uploaderName.includes(search);
-        });
-    }
     list = list.slice().sort((a, b) => (
         getStageTimestampMillis(b.uploadedAt || b.createdAt) - getStageTimestampMillis(a.uploadedAt || a.createdAt)
     ));
@@ -8192,9 +8222,8 @@ function renderTrackApplications() {
     const totalRecords = list.length;
     const summary = document.getElementById('trackUserApplicationsSummary');
     if (summary) {
-        summary.textContent = search
-            ? `${totalRecords} application${totalRecords === 1 ? '' : 's'} found for matching uploader${totalRecords === 1 ? '' : 's'}`
-            : `${totalRecords} uploader application${totalRecords === 1 ? '' : 's'} found`;
+        const chosenUser = exactUploaderEmail ? getDisplayNameByEmail(exactUploaderEmail) : (search ? 'matching users' : 'all users');
+        summary.textContent = `${chosenUser}: ${userApplications.length} application${userApplications.length === 1 ? '' : 's'} total; ${totalRecords} shown with current filters`;
     }
     const totalPages = Math.max(1, Math.ceil(totalRecords / TRACK_PAGE_SIZE));
     trackAppsPage = Math.min(Math.max(1, trackAppsPage), totalPages);
