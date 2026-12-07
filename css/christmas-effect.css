@@ -1,0 +1,166 @@
+.christmas-theme-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 9990;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.christmas-theme-layer[hidden] {
+    display: none;
+}
+
+.christmas-lights {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    width: 100%;
+    height: 22px;
+    justify-content: space-around;
+    border-top: 3px solid #185c38;
+    border-radius: 0 0 50% 50%;
+}
+
+.christmas-light-bulb {
+    width: 10px;
+    height: 16px;
+    margin-top: 4px;
+    border-radius: 50% 50% 45% 45%;
+    background: #e63946;
+    box-shadow: 0 0 10px currentColor;
+    color: #e63946;
+    animation: christmas-light-glow 1.8s ease-in-out infinite alternate;
+}
+
+.christmas-light-bulb:nth-child(4n + 1) {
+    background: #e63946;
+    color: #e63946;
+}
+
+.christmas-light-bulb:nth-child(4n + 2) {
+    background: #ffd166;
+    color: #ffd166;
+}
+
+.christmas-light-bulb:nth-child(4n + 3) {
+    background: #06d6a0;
+    color: #06d6a0;
+}
+
+.christmas-light-bulb:nth-child(4n) {
+    background: #4cc9f0;
+    color: #4cc9f0;
+}
+
+.christmas-snow {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+.christmas-snowflake {
+    position: absolute;
+    top: -10vh;
+    color: #fff;
+    line-height: 1;
+    text-shadow: 0 1px 4px rgba(0, 51, 102, 0.3);
+    animation-name: christmas-snowfall;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
+.christmas-controls {
+    position: fixed;
+    z-index: 9991;
+    bottom: 12px;
+    left: 14px;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    pointer-events: none;
+}
+
+.christmas-father-image {
+    display: block;
+    width: 86px;
+    height: 110px;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.2));
+}
+
+.christmas-music-toggle {
+    padding: 8px 12px;
+    border: 1px solid rgba(0, 51, 102, 0.2);
+    border-radius: 999px;
+    background: #fff;
+    color: #003366;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.christmas-music-toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+}
+
+.christmas-music-toggle:focus-visible {
+    outline: 3px solid #d4a017;
+    outline-offset: 3px;
+}
+
+@keyframes christmas-light-glow {
+    from {
+        opacity: 0.55;
+        filter: brightness(0.8);
+    }
+
+    to {
+        opacity: 1;
+        filter: brightness(1.35);
+    }
+}
+
+@keyframes christmas-snowfall {
+    from {
+        transform: translate3d(0, -10vh, 0) rotate(0deg);
+    }
+
+    to {
+        transform: translate3d(35px, 110vh, 0) rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .christmas-theme-layer {
+        display: none;
+    }
+
+    .christmas-light-bulb,
+    .christmas-snowflake {
+        animation: none;
+    }
+}
+
+@media (max-width: 520px) {
+    .christmas-controls {
+        bottom: 8px;
+        left: 8px;
+        gap: 6px;
+    }
+
+    .christmas-father-image {
+        width: 64px;
+        height: 82px;
+    }
+
+    .christmas-music-toggle {
+        padding: 7px 9px;
+        font-size: 12px;
+    }
+}

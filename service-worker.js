@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cmbank-rsa-v87';
+const CACHE_NAME = 'cmbank-rsa-v96';
 const BADGE_DB_NAME = 'cmbank-badge-db';
 const BADGE_STORE_NAME = 'appState';
 const BADGE_COUNT_KEY = 'unreadCount';
@@ -19,6 +19,7 @@ const ASSETS = [
   '/css/developer-badge.css',
   '/css/profile-card.css',
   '/css/app-chat.css',
+  '/css/christmas-effect.css',
   '/js/auth.js',
   '/js/document-uploader-v2.js',
   '/js/reviewer-dashboard.js',
@@ -28,10 +29,13 @@ const ASSETS = [
   '/js/super-admin.js',
   '/js/pwa-install.js',
   '/js/app-chat.js',
+  '/js/christmas-effect.js',
   '/js/shared/logout.js',
   '/js/shared/super-admin-dashboard-switcher.js',
   '/favicon.png',
   '/favicon.svg',
+  '/assets/father-christmas.svg',
+  '/assets/christmas-music.mp3',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/manifest.webmanifest'
